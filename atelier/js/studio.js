@@ -5,9 +5,10 @@ import { drawSticker } from './stickers.js';
 import { rgbToHex } from './color.js';
 import { drawTemplate } from './templates.js';
 
-// Bottom to top: an imported picture to trace over, a sketch layer, clothes, accessories.
-export const LAYERS = ['ref', 'sketch', 'garment', 'accessory'];
-export const DEFAULT_ALPHA = { ref: 40, sketch: 100, garment: 100, accessory: 100 };
+// Bottom to top: an imported picture to trace over, a sketch layer, fabric and fills,
+// the clothes' lines, accessories. Fabric sits under the lines so it never covers them.
+export const LAYERS = ['ref', 'sketch', 'fabric', 'garment', 'accessory'];
+export const DEFAULT_ALPHA = { ref: 40, sketch: 100, fabric: 100, garment: 100, accessory: 100 };
 const VIEWS = ['front', 'back'];
 const UNDO_LIMIT = 40;
 
@@ -60,7 +61,7 @@ export class Studio extends EventTarget {
     this.state = {
       tool: 'pencil', color: '#1E1B18', size: 4, opacity: 100, fabric: 'lace', fillSource: 'color',
       sticker: 'bow', symmetry: false, layer: 'garment', view: 'front', guides: true, showForm: true,
-      hidden: { ref: false, sketch: false, garment: false, accessory: false },
+      hidden: { ref: false, sketch: false, fabric: false, garment: false, accessory: false },
       layerAlpha: { ...DEFAULT_ALPHA },
     };
     this.body = defaultBody();
@@ -269,19 +270,25 @@ export class Studio extends EventTarget {
     const p = this.toDoc(e);
     const s = this.state;
     if (s.tool === 'eyedropper') { this.pick(p); return; }
-    const layer = this.activeCanvas();
-    if (this.state.hidden[s.layer]) {
+    const v = this.layers[s.view];
+    if (s.tool === 'fill' || s.tool === 'fabric') {
+      if (this.state.hidden.fabric) this.set({ hidden: { ...this.state.hidden, fabric: false } });
+    }
+    if (s.tool === 'fill') {
+      const lines = v.garment;
+      this.floodFill(p, lines, lines.getContext('2d').getImageData(0, 0, lines.width, lines.height), v.fabric);
+      return;
+    }
+    const layerKey = s.tool === 'fabric' ? 'fabric' : s.layer;
+    const layer = v[layerKey];
+    if (this.state.hidden[layerKey]) {
       this.dispatchEvent(new CustomEvent('notice', { detail: '這一層目前隱藏中，先在「圖層」打開它。' }));
       return;
     }
     const lctx = layer.getContext('2d');
     const before = lctx.getImageData(0, 0, layer.width, layer.height);
-    if (s.tool === 'fill') {
-      this.floodFill(p, layer, before);
-      return;
-    }
     const st = this.toolStyle();
-    const direct = s.tool === 'eraser' || s.tool === 'sticker';
+    const direct = s.tool === 'eraser' || s.tool === 'sticker' || s.tool === 'fabric';
     const target = direct ? lctx : this.strokeCanvas.getContext('2d');
     if (!direct) {
       this.strokeCanvas.style.opacity = st.alpha * this.alphaOf(s.layer);
@@ -293,6 +300,7 @@ export class Studio extends EventTarget {
       bbox: { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, dist: 0, nextStamp: 0, sprayTimer: null,
     };
     target.save();
+    if (s.tool === 'fabric') this.fabricBegin();
     if (s.tool === 'eraser') target.globalCompositeOperation = 'destination-out';
     this.dot(p, e);
     if (s.tool === 'airbrush') {
@@ -313,6 +321,59 @@ export class Studio extends EventTarget {
     return this.stroke.width;
   }
 
+  // ---------- fabric brush ----------
+  // The brush paints coverage into a mask; the fabric replaces whatever was under the mask,
+  // so going over the same spot again never stacks the lace into a solid smudge.
+  fabricBegin() {
+    const S = this.stroke, L = S.layer, d = this.dpr;
+    const mk = () => { const c = document.createElement('canvas'); c.width = L.width; c.height = L.height; return c; };
+    S.base = mk(); S.base.getContext('2d').drawImage(L, 0, 0);
+    S.mask = mk();
+    const m = S.mask.getContext('2d'); m.setTransform(d, 0, 0, d, 0, 0);
+    m.strokeStyle = m.fillStyle = '#000'; m.lineCap = 'round'; m.lineJoin = 'round';
+    S.pat = mk();
+    const pg = S.pat.getContext('2d'); pg.setTransform(d, 0, 0, d, 0, 0);
+    pg.fillStyle = fabricPattern(pg, this.state.fabric, this.state.color, d * 1.5);
+    pg.fillRect(0, 0, DOC_W, DOC_H);
+    S.tmp = mk();
+  }
+
+  fabricSeg(a, b, w) {
+    const S = this.stroke, d = this.dpr, m = S.mask.getContext('2d');
+    let x0 = Infinity, x1 = -Infinity;
+    this.mirrored((mir) => {
+      const fx = (x) => (mir ? DOC_W - x : x);
+      m.lineWidth = w;
+      m.beginPath(); m.moveTo(fx(a.x), a.y); m.lineTo(fx(b.x), b.y); m.stroke();
+      x0 = Math.min(x0, fx(a.x), fx(b.x)); x1 = Math.max(x1, fx(a.x), fx(b.x));
+    });
+    this.grow(b.x, b.y, w); this.grow(a.x, a.y, w);
+    const W = S.mask.width, H = S.mask.height, r = w / 2 + 2;
+    const rx = Math.max(0, Math.floor((x0 - r) * d)), ry = Math.max(0, Math.floor((Math.min(a.y, b.y) - r) * d));
+    const rw = Math.min(W, Math.ceil((x1 + r) * d)) - rx, rh = Math.min(H, Math.ceil((Math.max(a.y, b.y) + r) * d)) - ry;
+    if (rw <= 0 || rh <= 0) return;
+    const t = S.tmp.getContext('2d');
+    t.clearRect(rx, ry, rw, rh);
+    t.globalCompositeOperation = 'source-over';
+    t.drawImage(S.pat, rx, ry, rw, rh, rx, ry, rw, rh);
+    t.globalCompositeOperation = 'destination-in';
+    t.drawImage(S.mask, rx, ry, rw, rh, rx, ry, rw, rh);
+    t.globalCompositeOperation = 'source-over';
+    const L = S.layer.getContext('2d');
+    L.save();
+    L.setTransform(1, 0, 0, 1, 0, 0);
+    L.beginPath(); L.rect(rx, ry, rw, rh); L.clip();
+    L.globalCompositeOperation = 'source-over'; L.globalAlpha = 1;
+    L.clearRect(rx, ry, rw, rh);
+    L.drawImage(S.base, rx, ry, rw, rh, rx, ry, rw, rh);
+    L.globalCompositeOperation = 'destination-out';
+    L.drawImage(S.mask, rx, ry, rw, rh, rx, ry, rw, rh);
+    L.globalCompositeOperation = 'source-over';
+    L.globalAlpha = S.st.alpha;
+    L.drawImage(S.tmp, rx, ry, rw, rh, rx, ry, rw, rh);
+    L.restore();
+  }
+
   mirrored(fn) {
     fn(false);
     if (this.state.symmetry) fn(true);
@@ -331,6 +392,7 @@ export class Studio extends EventTarget {
     if (tool === 'sticker') { this.stamp(p, 0); return; }
     if (tool === 'airbrush') { this.spray(p); return; }
     if (tool === 'watercolor') { this.dab(p, S.st.width); return; }
+    if (tool === 'fabric') { this.fabricSeg(p, p, S.st.width); return; }
     const w = this.widthFor(e, 0);
     this.mirrored((m) => {
       const x = m ? DOC_W - p.x : p.x;
@@ -354,6 +416,8 @@ export class Studio extends EventTarget {
       if (S.dist >= gap) { S.dist = 0; this.stamp(p, Math.atan2(p.y - S.last.y, p.x - S.last.x)); }
     } else if (tool === 'airbrush') {
       this.spray(p);
+    } else if (tool === 'fabric') {
+      this.fabricSeg(S.last, p, S.st.width);
     } else if (tool === 'watercolor') {
       const step = Math.max(1.5, S.st.width / 6);
       for (let t = step; t <= d; t += step) {
@@ -432,7 +496,7 @@ export class Studio extends EventTarget {
     this.stroke = null;
     clearInterval(S.sprayTimer);
     const tool = this.state.tool;
-    if (!['sticker', 'airbrush', 'watercolor'].includes(tool) && (S.lastMid.x !== S.last.x || S.lastMid.y !== S.last.y)) {
+    if (!['sticker', 'airbrush', 'watercolor', 'fabric'].includes(tool) && (S.lastMid.x !== S.last.x || S.lastMid.y !== S.last.y)) {
       // finish the tail of the curve so outlines close where the pen lifted
       const g = S.target;
       this.mirrored((m) => {
@@ -523,7 +587,7 @@ export class Studio extends EventTarget {
   }
 
   // ---------- fill ----------
-  floodFill(p, layer, before) {
+  floodFill(p, layer, before, out = null) {
     const d = this.dpr, W = layer.width, H = layer.height, N = W * H;
     const sx = Math.floor(p.x * d), sy = Math.floor(p.y * d);
     if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
@@ -532,6 +596,8 @@ export class Studio extends EventTarget {
     const tr = target & 255, tg = (target >> 8) & 255, tb = (target >> 16) & 255, ta = target >>> 24;
     const empty = ta < 40;
     const gap = empty ? Math.round(2.5 * d) : 0;
+    // clicking an old fill painted on the line layer (designs from before): recolour it in place
+    if (!empty) out = null;
 
     // Pixels the fill may not enter. On empty paper, lines are thickened so small gaps still close.
     let blocked = new Uint8Array(N);
@@ -593,21 +659,32 @@ export class Studio extends EventTarget {
         }
       }
     }
+    const mc = document.createElement('canvas'); mc.width = W; mc.height = H;
+    mc.getContext('2d').putImageData(mimg, 0, 0);
     const tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
     const t = tmp.getContext('2d');
-    t.putImageData(mimg, 0, 0);
+    t.drawImage(mc, 0, 0);
     t.globalCompositeOperation = 'source-in';
     t.setTransform(d, 0, 0, d, 0, 0);
     t.fillStyle = this.paintStyle(t);
     t.fillRect(0, 0, DOC_W, DOC_H);
-    const lctx = layer.getContext('2d');
+    const dest = out || layer;
+    const lctx = dest.getContext('2d');
+    const tBefore = out ? lctx.getImageData(0, 0, W, H) : before;
     lctx.save();
     lctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (out) {
+      // replace: a region holds one fabric or colour, filling again swaps it instead of stacking
+      lctx.globalCompositeOperation = 'destination-out';
+      lctx.drawImage(mc, 0, 0);
+      lctx.globalCompositeOperation = 'source-over';
+    } else {
+      lctx.globalCompositeOperation = empty ? 'destination-over' : 'source-over';
+    }
     lctx.globalAlpha = this.state.opacity / 100;
-    lctx.globalCompositeOperation = empty ? 'destination-over' : 'source-over';
     lctx.drawImage(tmp, 0, 0);
     lctx.restore();
-    this.pushUndo(layer, before, { x0: x0 / d, y0: y0 / d, x1: (x1 + 1) / d, y1: (y1 + 1) / d });
+    this.pushUndo(dest, tBefore, { x0: x0 / d, y0: y0 / d, x1: (x1 + 1) / d, y1: (y1 + 1) / d });
     if (empty && count > N * 0.6) {
       this.dispatchEvent(new CustomEvent('notice', { detail: '整張都填滿了，可能是線沒接起來。按「復原」，把缺口補起來再試一次。' }));
     }
