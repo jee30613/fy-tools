@@ -207,5 +207,13 @@ input[type=range] { accent-color: var(--wine); width: 100%; height: 28px; margin
 @media (max-width: 700px) {
   .studio-body { flex-direction: column; }
   .toolbar { width: 100%; flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); }
-  .panel { width: 100%; height: 42%; border-left: none; border-top: 1px solid var(--line); }
+  .panel { width: 100%; height: 38%; border-left: none; border-top: 1px solid var(--line); }
+  .name-input { display: none; }
+  .topbar .btn { height: 40px; padding: 0 10px; font-size: 14px; }
+  .topbar .icon-btn { width: 40px; height: 40px; }
+  .canvas-area { padding: 8px; gap: 6px; }
+  .canvas-top .seg button { height: 34px; }
+  .canvas-top .btn.small { height: 34px; }
+  .save-state { display: none; }
+  .tool { width: 62px; min-height: 52px; }
 }
