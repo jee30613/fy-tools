@@ -1,4 +1,4 @@
-import { Studio, TOOLS } from './studio.js';
+import { Studio, TOOLS, LAYERS, DEFAULT_ALPHA } from './studio.js';
 import { FABRICS, fabricPattern, fabricTile } from './fabrics.js';
 import { STICKERS, drawSticker } from './stickers.js';
 import { GENDERS, BUILDS, ADJUSTS, defaultBody, DOC_W, DOC_H, formGeometry, drawForm } from './form.js';
@@ -54,7 +54,8 @@ async function save() {
     const layers = await studio.exportLayers();
     const thumb = await new Promise((r) => studio.composite('front', { scale: 0.3 }).toBlob(r, 'image/jpeg', 0.85));
     current.updated = Date.now();
-    await putDesign({ ...current, body: studio.body, layers, thumb });
+    const { layerAlpha, hidden, showForm } = studio.state;
+    await putDesign({ ...current, body: studio.body, layers, thumb, layerAlpha, hidden, showForm });
     $('#saveState').textContent = '已儲存';
   })().catch((err) => {
     console.error(err);
@@ -79,7 +80,13 @@ async function openDesign(id, { showStudio = true } = {}) {
   current = { id: rec.id, name: rec.name, created: rec.created, updated: rec.updated };
   studio.body = rec.body || defaultBody();
   await studio.loadLayers(rec.layers);
-  studio.set({ view: 'front' });
+  studio.set({
+    view: 'front',
+    layerAlpha: { ...DEFAULT_ALPHA, ...(rec.layerAlpha || {}) },
+    hidden: Object.fromEntries(LAYERS.map((l) => [l, !!(rec.hidden && rec.hidden[l])])),
+    showForm: rec.showForm ?? LS.get('showForm', true),
+    layer: rec.layerAlpha ? studio.state.layer : 'garment',
+  });
   dirty = false;
   $('#designName').value = rec.name;
   $('#saveState').textContent = '已儲存';
@@ -450,20 +457,69 @@ $('#guides').onchange = (e) => studio.set({ guides: e.target.checked });
 // ---------- layers ----------
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.3 6.3C3.6 8.2 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4.2-.9"/></svg>';
-function renderLayers() {
-  const box = $('#layerList'), s = studio.state;
-  box.replaceChildren();
-  for (const [id, name] of [['accessory', '配件（裝飾、貼紙）'], ['garment', '衣服']]) {
-    const row = el('div', { className: 'layer' + (s.layer === id ? ' on' : '') });
-    const pick = el('button', { className: 'pick', textContent: name });
+const LAYER_NAMES = { accessory: '配件（裝飾、貼紙）', garment: '衣服', sketch: '草稿', ref: '底圖' };
+const layerRows = {};
+function buildLayers() {
+  const box = $('#layerList');
+  for (const id of [...LAYERS].reverse()) {
+    const row = el('div', { className: 'layer' });
+    const pick = el('button', { className: 'pick', textContent: LAYER_NAMES[id] });
     pick.onclick = () => studio.set({ layer: id });
-    const eye = el('button', { className: 'icon-btn', ariaLabel: s.hidden[id] ? '顯示這一層' : '隱藏這一層' });
-    eye.innerHTML = s.hidden[id] ? EYE_OFF : EYE;
-    eye.onclick = () => studio.set({ hidden: { ...s.hidden, [id]: !s.hidden[id] } });
-    row.append(pick, eye);
+    const eye = el('button', { className: 'icon-btn' });
+    eye.onclick = () => { const h = studio.state.hidden; studio.set({ hidden: { ...h, [id]: !h[id] } }); markDirty(); };
+    const out = el('output');
+    const range = el('input', { type: 'range', min: 0, max: 100, step: 5, ariaLabel: LAYER_NAMES[id] + '的透明度' });
+    range.oninput = () => { studio.set({ layerAlpha: { ...studio.state.layerAlpha, [id]: +range.value } }); markDirty(); };
+    const top = el('div', { className: 'layer-top' }, pick);
+    if (id === 'ref') {
+      const imp = el('button', { className: 'btn small', textContent: '匯入圖片' });
+      imp.onclick = () => $('#refFile').click();
+      top.append(imp);
+    }
+    top.append(eye);
+    row.append(top, el('label', { className: 'layer-alpha' }, '不透明度 ', out, range));
     box.append(row);
+    layerRows[id] = { row, eye, out, range };
   }
 }
+function renderLayers() {
+  const s = studio.state;
+  for (const id of LAYERS) {
+    const r = layerRows[id];
+    if (!r) continue;
+    r.row.classList.toggle('on', s.layer === id);
+    r.row.classList.toggle('off', !!s.hidden[id]);
+    r.eye.innerHTML = s.hidden[id] ? EYE_OFF : EYE;
+    r.eye.setAttribute('aria-label', s.hidden[id] ? '顯示這一層' : '隱藏這一層');
+    const v = s.layerAlpha[id] ?? 100;
+    if (document.activeElement !== r.range) r.range.value = v;
+    r.out.textContent = v + '%';
+  }
+}
+buildLayers();
+
+// Import her own figure drawing (or any picture) as the base layer, to trace over.
+for (const b of $$('.import-ref')) b.onclick = () => $('#refFile').click();
+$('#refFile').onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    await studio.importRef(f);
+  } catch (err) {
+    console.error(err); toast('這張圖片打不開，換一張試試'); return;
+  }
+  const a = studio.state.layerAlpha;
+  studio.set({
+    showForm: false,
+    hidden: { ...studio.state.hidden, ref: false },
+    layerAlpha: { ...a, ref: a.ref >= 90 ? 40 : a.ref },
+    layer: 'garment',
+  });
+  if (studio.state.tool === 'sticker' || studio.state.tool === 'fill') setTool('pencil');
+  markDirty();
+  toast('底圖放好了！在「圖層」可以調它的透明度，畫的線會在「衣服」這一層');
+};
 $('#clearLayer').onclick = () => {
   const name = studio.state.layer === 'garment' ? '衣服' : '配件';
   if (confirm(`要清除「${name}」這一層嗎？（之後還可以按復原）`)) studio.clearLayer();
