@@ -25,7 +25,7 @@ export function defaultBody() {
 }
 
 // Catmull-Rom through points, as cubic Béziers appended to a Path2D.
-function curveThrough(path, pts) {
+export function curveThrough(path, pts) {
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
     const t = 1 / 6;

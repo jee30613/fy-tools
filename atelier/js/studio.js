@@ -3,6 +3,7 @@ import { DOC_W, DOC_H, formGeometry, drawForm, defaultBody } from './form.js';
 import { fabricPattern } from './fabrics.js';
 import { drawSticker } from './stickers.js';
 import { rgbToHex } from './color.js';
+import { drawTemplate } from './templates.js';
 
 const LAYERS = ['garment', 'accessory'];
 const VIEWS = ['front', 'back'];
@@ -55,7 +56,7 @@ export class Studio extends EventTarget {
     this.stage.appendChild(this.strokeCanvas);
 
     this.state = {
-      tool: 'pencil', color: '#1E1B18', size: 12, opacity: 100, fabric: 'lace', fillSource: 'color',
+      tool: 'pencil', color: '#1E1B18', size: 4, opacity: 100, fabric: 'lace', fillSource: 'color',
       sticker: 'bow', symmetry: false, layer: 'garment', view: 'front', guides: true, showForm: true,
       hidden: { garment: false, accessory: false },
     };
@@ -239,7 +240,7 @@ export class Studio extends EventTarget {
   toolStyle() {
     const s = this.state, op = s.opacity / 100;
     switch (s.tool) {
-      case 'pencil': return { width: Math.max(1.2, s.size * 0.3), alpha: op * 0.95, mode: 'source-over' };
+      case 'pencil': return { width: Math.max(0.5, s.size * 0.3), alpha: op * 0.95, mode: 'source-over' };
       case 'marker': return { width: s.size, alpha: op * 0.55, mode: 'multiply' };
       case 'watercolor': return { width: s.size * 1.6, alpha: op * 0.7, mode: 'multiply' };
       case 'airbrush': return { width: s.size * 2, alpha: op, mode: 'source-over' };
@@ -483,6 +484,15 @@ export class Studio extends EventTarget {
     u.layer.getContext('2d').putImageData(u.after, u.x, u.y);
     this.undo.push(u);
     this.changed();
+  }
+
+  // Draw a style outline onto the garment layer of the current view, as one undo step.
+  applyTemplate(opt) {
+    const layer = this.layers[this.state.view].garment, ctx = layer.getContext('2d');
+    if (this.state.hidden.garment) this.set({ hidden: { ...this.state.hidden, garment: false } });
+    const before = ctx.getImageData(0, 0, layer.width, layer.height);
+    drawTemplate(ctx, formGeometry(this.body), opt, this.state.view);
+    this.pushUndo(layer, before, null);
   }
 
   clearLayer() {
