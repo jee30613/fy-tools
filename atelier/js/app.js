@@ -163,7 +163,9 @@ let prevTool = 'pencil';
 function setTool(id) {
   if (id === 'eyedropper' && studio.state.tool !== 'eyedropper') prevTool = studio.state.tool;
   if (id === 'sticker' && studio.state.layer !== 'accessory') studio.set({ layer: 'accessory' }), toast('裝飾會貼在「配件」圖層');
-  else if (['pencil', 'marker', 'watercolor', 'airbrush', 'fabric', 'fill'].includes(id) && studio.state.tool === 'sticker' && studio.state.layer === 'accessory') studio.set({ layer: 'garment' });
+  else if (id === 'fabric' || id === 'fill') studio.set({ layer: 'fabric' });
+  else if (['pencil', 'marker', 'watercolor', 'airbrush'].includes(id)
+    && ((studio.state.tool === 'sticker' && studio.state.layer === 'accessory') || studio.state.layer === 'fabric')) studio.set({ layer: 'garment' });
   studio.set({ tool: id, size: sizeFor(id) });
 }
 
@@ -457,7 +459,7 @@ $('#guides').onchange = (e) => studio.set({ guides: e.target.checked });
 // ---------- layers ----------
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.3 6.3C3.6 8.2 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4.2-.9"/></svg>';
-const LAYER_NAMES = { accessory: '配件（裝飾、貼紙）', garment: '衣服', sketch: '草稿', ref: '底圖' };
+const LAYER_NAMES = { accessory: '配件（裝飾、貼紙）', garment: '衣服線條', fabric: '布料、填色', sketch: '草稿', ref: '底圖' };
 const layerRows = {};
 function buildLayers() {
   const box = $('#layerList');
