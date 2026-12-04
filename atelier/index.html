@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="小豆豆設計室">
+<meta name="theme-color" content="#1E1B18">
+<title>小豆豆設計室 · Atelier Doudou</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ===== 作品集 ===== -->
+<section id="gallery" class="screen">
+  <header class="topbar">
+    <div class="brand"><img src="icons/icon.svg" alt="" width="36" height="36"><span class="brand-en">Atelier Doudou</span><span class="brand-zh">小豆豆設計室</span></div>
+  </header>
+  <main class="gallery-main">
+    <div class="gallery-head">
+      <h1>我的作品集</h1>
+      <p class="muted">作品存在這台 iPad 裡。記得從 Safari「分享 › 加入主畫面」打開，作品才會一直保存。</p>
+    </div>
+    <div id="cards" class="cards"></div>
+  </main>
+</section>
+
+<!-- ===== 設計工作室 ===== -->
+<section id="studio" class="screen" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <button class="icon-btn dark" id="backBtn" aria-label="回作品集"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <img src="icons/icon.svg" alt="" width="32" height="32">
+      <span class="brand-en">Atelier Doudou</span>
+      <input id="designName" class="name-input" aria-label="作品名稱" maxlength="30">
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn dark" id="undoBtn" aria-label="復原"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="icon-btn dark" id="redoBtn" aria-label="重做"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+      <button class="btn ghost" id="showroomBtn">展示間</button>
+      <button class="btn primary" id="exportBtn">下載圖片</button>
+    </div>
+  </header>
+
+  <div class="studio-body">
+    <nav class="toolbar" id="toolbar" aria-label="工具"></nav>
+
+    <main class="canvas-area">
+      <div class="canvas-top">
+        <div class="seg" id="viewSeg">
+          <button data-view="front" class="on">正面</button>
+          <button data-view="back">背面</button>
+        </div>
+        <div class="canvas-top-right">
+          <span class="save-state" id="saveState"></span>
+          <button class="btn small" id="fitBtn">符合畫面</button>
+        </div>
+      </div>
+      <div class="viewport" id="viewport"></div>
+      <div class="tip" id="tip"></div>
+      <div class="toast" id="toast" hidden></div>
+    </main>
+
+    <aside class="panel">
+      <section class="brush">
+        <div class="brush-preview" id="currentSwatch" aria-hidden="true"></div>
+        <div class="brush-sliders">
+          <label>粗細 <output id="sizeOut">12</output><input type="range" id="size" min="1" max="60" value="12"></label>
+          <label>透明度 <output id="opOut">100%</output><input type="range" id="opacity" min="5" max="100" value="100"></label>
+        </div>
+      </section>
+      <div class="row-toggles">
+        <label class="switch"><input type="checkbox" id="symmetry"><span>左右對稱</span></label>
+        <div class="seg small" id="fillSeg" hidden>
+          <span class="seg-label">填入</span>
+          <button data-fill="color" class="on">顏色</button>
+          <button data-fill="fabric">布料</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="color" class="on">顏色</button>
+        <button role="tab" data-tab="fabric">布料</button>
+        <button role="tab" data-tab="sticker">裝飾</button>
+        <button role="tab" data-tab="body">人台</button>
+        <button role="tab" data-tab="layers">圖層</button>
+      </div>
+
+      <div class="tab-body">
+        <section data-pane="color">
+          <canvas id="svPad" class="sv-pad" width="520" height="300" aria-label="調整顏色的深淺與鮮豔度"></canvas>
+          <input type="range" id="hue" class="hue" min="0" max="359" value="0" aria-label="色相">
+          <div class="hex-row"><span class="chip-big" id="chipBig"></span><span id="hexOut">#1E1B18</span>
+            <button class="btn small" id="eyedropBtn">滴管</button>
+            <button class="btn small" id="saveColorBtn">＋存色票</button></div>
+          <h3>常用色</h3><div class="swatches" id="basicColors"></div>
+          <h3>最近用過</h3><div class="swatches" id="recentColors"></div>
+          <h3>我的色票 <button class="link-btn" id="clearPalette">清除</button></h3><div class="swatches" id="myPalette"></div>
+          <h3>配色建議</h3><div id="harmonies" class="harmonies"></div>
+        </section>
+        <section data-pane="fabric" hidden>
+          <p class="muted small">布料會用目前選的顏色。點一下就換成布料筆刷。</p>
+          <div class="fabric-grid" id="fabricGrid"></div>
+        </section>
+        <section data-pane="sticker" hidden>
+          <p class="muted small">點一下貼上；按住拖曳可以連續貼。大小跟著「粗細」。</p>
+          <div class="fabric-grid" id="stickerGrid"></div>
+        </section>
+        <section data-pane="body" hidden>
+          <h3>身型</h3><div class="seg wide" id="genderSeg"></div>
+          <h3>體態</h3><div class="seg wide" id="buildSeg"></div>
+          <h3>細部尺寸</h3><div id="adjusts" class="adjusts"></div>
+          <button class="btn small" id="resetBody">恢復標準尺寸</button>
+          <h3>顯示</h3>
+          <label class="switch"><input type="checkbox" id="showForm" checked><span>顯示人台</span></label>
+          <label class="switch"><input type="checkbox" id="guides" checked><span>胸線、腰線等輔助線</span></label>
+        </section>
+        <section data-pane="layers" hidden>
+          <p class="muted small">衣服和配件分開畫，擦配件不會擦到衣服。</p>
+          <div class="layer-list" id="layerList"></div>
+          <button class="btn small danger" id="clearLayer">清除目前這一層</button>
+          <h3>小技巧</h3>
+          <ul class="tips">
+            <li>用筆畫畫，用手指移動和放大。</li>
+            <li>兩指點一下：復原；三指點一下：重做。</li>
+            <li>正面、背面是分開的兩張圖。</li>
+          </ul>
+        </section>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ===== 展示間 ===== -->
+<section id="showroom" class="screen dark-screen" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <button class="icon-btn dark" id="showroomBack" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span class="brand-en">Showroom</span><span class="brand-zh" id="showroomName"></span>
+    </div>
+    <div class="top-actions">
+      <div class="seg dark" id="bgSeg"></div>
+      <div class="seg dark" id="srViewSeg">
+        <button data-view="front" class="on">正面</button>
+        <button data-view="back">背面</button>
+      </div>
+      <button class="btn primary" id="photoBtn">存成照片</button>
+    </div>
+  </header>
+  <div class="showroom-stage"><canvas id="showroomCanvas"></canvas></div>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
