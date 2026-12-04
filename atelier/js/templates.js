@@ -155,10 +155,10 @@ export function templatePieces(geo, opt, view = 'front') {
       const nw = nk === 'boat' ? neck + (sh - neck) * 0.45 : nk === 'square' ? neck + 12 * s : neck + 4;
       const sn = [cx + nw, Y.neckBase - (nk === 'boat' ? -4 : 2) * s];
       shoulderTip = [cx + sh + e * 0.4 + lx * 0.5, Y.shoulder + 8 * s];
-      armpit = [cx + armX + e + lx, Y.shoulder + 50 * s];
+      armpit = [cx + armX + e * 0.6 + lx, Y.shoulder + 68 * s];
       const right = [];
       if (sleeves) right.push(shoulderTip, armpit);
-      else right.push([cx + sh - 8 * s, Y.shoulder + 4 * s], [cx + armX - 16 * s, Y.shoulder + 30 * s], armpit);
+      else right.push([cx + sh - 14 * s, Y.shoulder - 2 * s], [cx + armX - 12 * s, Y.shoulder + 40 * s], armpit);
       right.push(...sideDown(armpit[1]));
       const hemR = right[right.length - 1];
       const left = mirror(cx, right).reverse();

@@ -8,17 +8,37 @@ export const BUILDS = [['slim', '纖細'], ['standard', '標準'], ['plus', '豐
 export const ADJUSTS = [['shoulder', '肩寬'], ['bust', '胸圍'], ['waist', '腰圍'], ['hip', '臀圍']];
 
 // Half-widths in document pixels, and a vertical scale for the torso.
+// Proportions follow a real dressmaker's form: the bust is no wider than the shoulders.
 const BASE = {
-  female: { neck: 26, shoulder: 98, bust: 106, waist: 72, hip: 114, scale: 1 },
-  male: { neck: 32, shoulder: 120, bust: 114, waist: 94, hip: 104, scale: 1.04 },
-  child: { neck: 24, shoulder: 80, bust: 82, waist: 78, hip: 86, scale: 0.78 },
+  female: { neck: 22, shoulder: 92, bust: 88, waist: 62, hip: 97, scale: 1 },
+  male: { neck: 27, shoulder: 112, bust: 102, waist: 86, hip: 94, scale: 1.04 },
+  child: { neck: 19, shoulder: 72, bust: 70, waist: 66, hip: 74, scale: 0.78 },
 };
 const BUILD = {
-  slim: { neck: 0.95, shoulder: 0.96, bust: 0.92, waist: 0.88, hip: 0.92, belly: 0 },
+  slim: { neck: 0.95, shoulder: 0.97, bust: 0.93, waist: 0.9, hip: 0.93, belly: 0 },
   standard: { neck: 1, shoulder: 1, bust: 1, waist: 1, hip: 1, belly: 0 },
-  plus: { neck: 1.15, shoulder: 1.1, bust: 1.3, waist: 1.5, hip: 1.32, belly: 1 },
-  athletic: { neck: 1.08, shoulder: 1.12, bust: 1.05, waist: 0.95, hip: 0.97, belly: 0 },
+  plus: { neck: 1.14, shoulder: 1.12, bust: 1.32, waist: 1.55, hip: 1.36, belly: 1 },
+  athletic: { neck: 1.08, shoulder: 1.1, bust: 1.04, waist: 0.96, hip: 0.97, belly: 0 },
 };
+
+// Points along a quadratic Bézier (excluding the start point).
+function quadPts(out, p0, c, p1, n = 10) {
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    out.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]]);
+  }
+}
+// Points along a Catmull-Rom curve through pts (excluding the first).
+function splinePts(out, pts, n = 10) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    for (let j = 1; j <= n; j++) {
+      const t = j / n, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+}
 
 export function defaultBody() {
   return { gender: 'female', build: 'standard', adj: { shoulder: 100, bust: 100, waist: 100, hip: 100 } };
@@ -47,40 +67,44 @@ export function formGeometry(body) {
   const floor = 962, standTop = 892, pole = 300;
   const bottomY = standTop - pole;
   const y0 = bottomY - 470 * s;
-  const neck = b.neck * k.neck, sh = w('shoulder'), bust = w('bust'), waist = w('waist'), hip = w('hip');
+  const neck = b.neck * k.neck, sh = Math.max(w('shoulder'), w('bust') * 0.97), bust = w('bust'), waist = w('waist'), hip = w('hip');
   const Y = {
     neckBase: y0 + 45 * s, shoulder: y0 + 82 * s, bust: y0 + 185 * s,
     waist: y0 + 305 * s, belly: y0 + 362 * s, hip: y0 + 420 * s, bottom: bottomY,
   };
-  const right = [
-    [cx + neck, y0],
-    [cx + neck, Y.neckBase],
-    [cx + neck + (sh - neck) * 0.6, Y.shoulder - 14 * s],
-    [cx + sh, Y.shoulder + 8 * s],
-    [cx + Math.max(sh, bust * 0.9) + 2, Y.shoulder + 44 * s],
-    [cx + bust * 0.985, Y.bust - 38 * s],
+  // Right half of the outline, top to bottom: neck column, sloping shoulder,
+  // rounded shoulder point, arm cap, underarm, then bust, waist and hip.
+  const right = [[cx + neck, y0], [cx + neck, Y.neckBase - 12 * s]];
+  quadPts(right, right[1], [cx + neck + 1, Y.neckBase], [cx + neck + 16 * s, Y.neckBase + 4 * s], 6);
+  right.push([cx + sh - 16 * s, Y.shoulder - 6 * s]);
+  quadPts(right, right[right.length - 1], [cx + sh + 1, Y.shoulder - 3 * s], [cx + sh + 1, Y.shoulder + 16 * s], 8);
+  quadPts(right, right[right.length - 1], [cx + sh + 3 * s, Y.shoulder + 44 * s], [cx + sh, Y.shoulder + 70 * s], 8);
+  const underarm = right[right.length - 1];
+  splinePts(right, [
+    underarm,
+    [cx + Math.max(bust * 0.97, sh - 6 * s), Y.bust - 42 * s],
     [cx + bust, Y.bust],
-    [cx + (bust + waist) / 2 + 2, (Y.bust + Y.waist) / 2],
+    [cx + (bust + waist) / 2 + 1, (Y.bust + Y.waist) / 2],
     [cx + waist, Y.waist],
-    [cx + (waist + hip) / 2 + k.belly * 12, Y.belly],
+    [cx + (waist + hip) / 2 + 3 + k.belly * 12, Y.belly],
     [cx + hip, Y.hip],
-    [cx + hip * 0.96, Y.bottom],
-  ];
+    [cx + hip * 0.97, Y.bottom],
+  ]);
   const left = right.map(([x, y]) => [2 * cx - x, y]).reverse();
   const path = new Path2D();
   path.moveTo(...right[0]);
-  curveThrough(path, right);
+  for (const pt of right) path.lineTo(...pt);
   path.quadraticCurveTo(cx, Y.bottom + 14 * s, left[0][0], left[0][1]);
-  curveThrough(path, left);
+  for (const pt of left) path.lineTo(...pt);
   path.closePath();
 
   const maxW = Math.max(sh, bust, hip) + 10;
-  const armY = Y.shoulder + 40 * s;
-  const armX = Math.max(sh, bust * 0.9) - 4;
+  const armY = Y.shoulder + 28 * s;
+  const armX = sh - 4 * s;
   return {
     cx, y0, floor, standTop, neck, maxW, path, Y, s,
     widths: { sh, bust, waist, hip },
-    armholes: [{ x: cx - armX, y: armY, rx: 9 * s, ry: 30 * s }, { x: cx + armX, y: armY, rx: 9 * s, ry: 30 * s }],
+    armholes: [{ x: cx - armX, y: armY, rx: 13 * s, ry: 31 * s }, { x: cx + armX, y: armY, rx: 13 * s, ry: 31 * s }],
   };
 }
 
@@ -119,11 +143,18 @@ export function drawForm(ctx, geo, { view = 'front', guides = true } = {}) {
   tg.addColorStop(0, '#BCAA92'); tg.addColorStop(0.4, '#F0E8DB'); tg.addColorStop(0.55, '#FAF5EC'); tg.addColorStop(1, '#B3A089');
   ctx.fillStyle = tg; ctx.fill(path);
   ctx.strokeStyle = '#A8967F'; ctx.lineWidth = 1.5; ctx.stroke(path);
+  ctx.save();
+  ctx.clip(path);
   for (const h of geo.armholes) {
-    ctx.fillStyle = '#D6C8B5';
+    ctx.fillStyle = 'rgba(150,130,108,0.22)';
     ctx.beginPath(); ctx.ellipse(h.x, h.y, h.rx, h.ry, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#B5A48F'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = '#A8967F'; ctx.lineWidth = 1.2; ctx.stroke();
   }
+  // seam where the neck meets the shoulders
+  ctx.strokeStyle = 'rgba(150,130,108,0.6)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - neck - 14 * s, Y.neckBase + 4 * s);
+  ctx.quadraticCurveTo(cx, Y.neckBase + 16 * s, cx + neck + 14 * s, Y.neckBase + 4 * s); ctx.stroke();
+  ctx.restore();
   if (guides) {
     ctx.save();
     ctx.clip(path);

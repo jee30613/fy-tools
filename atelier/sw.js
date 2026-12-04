@@ -1,5 +1,5 @@
 // Offline support: network first so updates arrive, cached copy when offline.
-const CACHE = 'atelier-doudou-v3';
+const CACHE = 'atelier-doudou-v4';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/studio.js', 'js/form.js', 'js/fabrics.js', 'js/stickers.js', 'js/color.js', 'js/store.js', 'js/templates.js',
