@@ -69,7 +69,10 @@ studio.addEventListener('change', () => { markDirty(); updateUndo(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- screens ----------
+const APP_VERSION = '1.3';
+$('#appVersion').textContent = '版本 ' + APP_VERSION;
 function show(id) {
+  if (id === 'gallery' && typeof updateReady !== 'undefined' && updateReady) { location.reload(); return; }
   for (const s of $$('.screen')) s.hidden = s.id !== id;
   if (id === 'studio') requestAnimationFrame(() => studio.fit());
 }
@@ -644,6 +647,14 @@ updateUndo();
 askPersistence();
 renderGallery().then(() => show('gallery'));
 
+// When a new version takes over, reload: right away in the gallery, or when she goes back to it.
+let updateReady = false;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    if (!$('#gallery').hidden) location.reload();
+    else { updateReady = true; toast('有新版本了，回到作品集就會更新'); }
+  });
 }
