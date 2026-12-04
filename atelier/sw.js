@@ -1,5 +1,6 @@
 // Offline support: network first so updates arrive, cached copy when offline.
-const CACHE = 'atelier-doudou-v5';
+// Bump CACHE together with APP_VERSION in js/app.js.
+const CACHE = 'atelier-doudou-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/studio.js', 'js/form.js', 'js/fabrics.js', 'js/stickers.js', 'js/color.js', 'js/store.js', 'js/templates.js',
@@ -7,7 +8,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -19,7 +20,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // no-cache: always ask the server whether a file changed, so updates show up on the next launch
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
