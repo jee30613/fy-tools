@@ -234,3 +234,14 @@ input[type=range] { accent-color: var(--wine); width: 100%; height: 28px; margin
 .btn.toggle.on { background: var(--ink); border-color: var(--ink); color: #F7F4EF; }
 
 .app-version { text-align: center; margin: 24px 0 8px; }
+
+/* Showroom bar: the back button always stays visible; on narrow screens the choices go to a second row. */
+.seg button { white-space: nowrap; }
+#showroom .brand { flex-shrink: 0; }
+@media (max-width: 900px) {
+  #showroom .topbar { flex-wrap: wrap; height: auto; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 8px; row-gap: 8px; }
+  #showroom .top-actions { width: 100%; flex-wrap: wrap; }
+  #showroom .top-actions .seg button { padding: 0 10px; }
+  #showroom .brand-en, #showroom .brand-zh { display: inline; }
+  #showroom .brand-en { font-size: 18px; }
+}
