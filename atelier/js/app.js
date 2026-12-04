@@ -69,7 +69,7 @@ studio.addEventListener('change', () => { markDirty(); updateUndo(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- screens ----------
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 $('#appVersion').textContent = '版本 ' + APP_VERSION;
 function show(id) {
   if (id === 'gallery' && typeof updateReady !== 'undefined' && updateReady) { location.reload(); return; }
