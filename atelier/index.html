@@ -58,6 +58,7 @@
         </div>
         <div class="canvas-top-right">
           <span class="save-state" id="saveState"></span>
+          <button class="btn small toggle on" id="formToggle" aria-pressed="true">人台</button>
           <button class="btn small" id="fitBtn">符合畫面</button>
         </div>
       </div>
@@ -70,7 +71,7 @@
       <section class="brush">
         <div class="brush-preview" id="currentSwatch" aria-hidden="true"></div>
         <div class="brush-sliders">
-          <label>粗細 <output id="sizeOut">12</output><input type="range" id="size" min="1" max="60" value="12"></label>
+          <label>粗細 <output id="sizeOut">4</output><input type="range" id="size" min="1" max="60" value="4"></label>
           <label>透明度 <output id="opOut">100%</output><input type="range" id="opacity" min="5" max="100" value="100"></label>
         </div>
       </section>
@@ -84,7 +85,8 @@
       </div>
 
       <div class="tabs" role="tablist">
-        <button role="tab" data-tab="color" class="on">顏色</button>
+        <button role="tab" data-tab="style" class="on">款式</button>
+        <button role="tab" data-tab="color">顏色</button>
         <button role="tab" data-tab="fabric">布料</button>
         <button role="tab" data-tab="sticker">裝飾</button>
         <button role="tab" data-tab="body">人台</button>
@@ -92,7 +94,16 @@
       </div>
 
       <div class="tab-body">
-        <section data-pane="color">
+        <section data-pane="style">
+          <p class="muted small">不知道從哪裡開始？先挑一個款式，畫出線稿後，再用<b>填色桶</b>填顏色或布料，用<b>鉛筆、橡皮擦</b>改成自己的設計。</p>
+          <canvas id="stylePreview" class="style-preview" width="440" height="420" aria-label="款式預覽"></canvas>
+          <button class="btn primary wide-btn" id="applyStyle">畫上線稿</button>
+          <div id="styleParts"></div>
+          <p class="muted small">想自己從白紙開始畫？按畫面上方的「人台」把它收起來。</p>
+          <button class="btn wide-btn import-ref">匯入自己的人體圖當底圖</button>
+          <p class="muted small">從照片選一張人體線稿（正面、背面都可以），它會放在最底下，調淡以後就能在上面畫衣服。</p>
+        </section>
+        <section data-pane="color" hidden>
           <canvas id="svPad" class="sv-pad" width="520" height="300" aria-label="調整顏色的深淺與鮮豔度"></canvas>
           <input type="range" id="hue" class="hue" min="0" max="359" value="0" aria-label="色相">
           <div class="hex-row"><span class="chip-big" id="chipBig"></span><span id="hexOut">#1E1B18</span>
@@ -121,7 +132,7 @@
           <label class="switch"><input type="checkbox" id="guides" checked><span>胸線、腰線等輔助線</span></label>
         </section>
         <section data-pane="layers" hidden>
-          <p class="muted small">衣服和配件分開畫，擦配件不會擦到衣服。</p>
+          <p class="muted small">每一層分開畫，擦一層不會擦到別層。點名字選要畫的那一層，拉滑桿調透明度。</p>
           <div class="layer-list" id="layerList"></div>
           <button class="btn small danger" id="clearLayer">清除目前這一層</button>
           <h3>小技巧</h3>
@@ -155,6 +166,7 @@
   <div class="showroom-stage"><canvas id="showroomCanvas"></canvas></div>
 </section>
 
+<input type="file" id="refFile" accept="image/*" hidden>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

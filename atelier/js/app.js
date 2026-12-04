@@ -1,7 +1,8 @@
-import { Studio, TOOLS } from './studio.js';
+import { Studio, TOOLS, LAYERS, DEFAULT_ALPHA } from './studio.js';
 import { FABRICS, fabricPattern, fabricTile } from './fabrics.js';
 import { STICKERS, drawSticker } from './stickers.js';
-import { GENDERS, BUILDS, ADJUSTS, defaultBody, DOC_W, DOC_H } from './form.js';
+import { GENDERS, BUILDS, ADJUSTS, defaultBody, DOC_W, DOC_H, formGeometry, drawForm } from './form.js';
+import { TEMPLATE_PARTS, defaultTemplate, drawTemplate } from './templates.js';
 import { BASIC_COLORS, harmonies, hexToHsv, hsvToHex, hsvToRgb } from './color.js';
 import { listDesigns, getDesign, putDesign, deleteDesign, newId, askPersistence } from './store.js';
 
@@ -53,7 +54,8 @@ async function save() {
     const layers = await studio.exportLayers();
     const thumb = await new Promise((r) => studio.composite('front', { scale: 0.3 }).toBlob(r, 'image/jpeg', 0.85));
     current.updated = Date.now();
-    await putDesign({ ...current, body: studio.body, layers, thumb });
+    const { layerAlpha, hidden, showForm } = studio.state;
+    await putDesign({ ...current, body: studio.body, layers, thumb, layerAlpha, hidden, showForm });
     $('#saveState').textContent = '已儲存';
   })().catch((err) => {
     console.error(err);
@@ -78,7 +80,13 @@ async function openDesign(id, { showStudio = true } = {}) {
   current = { id: rec.id, name: rec.name, created: rec.created, updated: rec.updated };
   studio.body = rec.body || defaultBody();
   await studio.loadLayers(rec.layers);
-  studio.set({ view: 'front' });
+  studio.set({
+    view: 'front',
+    layerAlpha: { ...DEFAULT_ALPHA, ...(rec.layerAlpha || {}) },
+    hidden: Object.fromEntries(LAYERS.map((l) => [l, !!(rec.hidden && rec.hidden[l])])),
+    showForm: rec.showForm ?? LS.get('showForm', true),
+    layer: rec.layerAlpha ? studio.state.layer : 'garment',
+  });
   dirty = false;
   $('#designName').value = rec.name;
   $('#saveState').textContent = '已儲存';
@@ -147,12 +155,16 @@ for (const [id, t] of Object.entries(TOOLS)) {
   b.onclick = () => setTool(id);
   toolbar.append(b);
 }
+// Each tool remembers its own size, so a fine pencil stays fine after using a big brush.
+const SIZE_DEFAULTS = { pencil: 4, marker: 8, watercolor: 14, airbrush: 12, fabric: 14, eraser: 10, sticker: 10 };
+const toolSizes = { ...SIZE_DEFAULTS, ...LS.get('toolSizes', {}) };
+function sizeFor(id) { return toolSizes[id] ?? 8; }
 let prevTool = 'pencil';
 function setTool(id) {
   if (id === 'eyedropper' && studio.state.tool !== 'eyedropper') prevTool = studio.state.tool;
   if (id === 'sticker' && studio.state.layer !== 'accessory') studio.set({ layer: 'accessory' }), toast('裝飾會貼在「配件」圖層');
   else if (['pencil', 'marker', 'watercolor', 'airbrush', 'fabric', 'fill'].includes(id) && studio.state.tool === 'sticker' && studio.state.layer === 'accessory') studio.set({ layer: 'garment' });
-  studio.set({ tool: id });
+  studio.set({ tool: id, size: sizeFor(id) });
 }
 
 let toastTimer;
@@ -174,6 +186,9 @@ function syncUI() {
   $('#symmetry').checked = s.symmetry;
   $('#guides').checked = s.guides;
   $('#showForm').checked = s.showForm;
+  $('#formToggle').classList.toggle('on', s.showForm);
+  $('#formToggle').setAttribute('aria-pressed', String(s.showForm));
+  $('#size').value = s.size; $('#sizeOut').textContent = s.size;
   for (const f of $$('#fabricGrid .fabric')) f.classList.toggle('on', f.dataset.id === s.fabric);
   for (const f of $$('#stickerGrid .fabric')) f.classList.toggle('on', f.dataset.id === s.sticker);
   renderLayers();
@@ -195,7 +210,11 @@ function renderBrushPreview() {
   }
 }
 
-$('#size').oninput = (e) => { studio.set({ size: +e.target.value }); $('#sizeOut').textContent = e.target.value; };
+$('#size').oninput = (e) => {
+  const v = +e.target.value;
+  toolSizes[studio.state.tool] = v; LS.set('toolSizes', toolSizes);
+  studio.set({ size: v });
+};
 $('#opacity').oninput = (e) => { studio.set({ opacity: +e.target.value }); $('#opOut').textContent = e.target.value + '%'; };
 $('#symmetry').onchange = (e) => studio.set({ symmetry: e.target.checked });
 for (const b of $$('#fillSeg button')) b.onclick = () => studio.set({ fillSource: b.dataset.fill });
@@ -217,6 +236,7 @@ for (const t of $$('.tabs button')) {
   t.onclick = () => {
     for (const x of $$('.tabs button')) x.classList.toggle('on', x === t);
     for (const p of $$('[data-pane]')) p.hidden = p.dataset.pane !== t.dataset.tab;
+    if (t.dataset.tab === 'style') renderStylePreview();
   };
 }
 
@@ -378,26 +398,128 @@ function renderBodyPane() {
   }
 }
 $('#resetBody').onclick = () => { studio.setBody({ ...studio.body, adj: defaultBody().adj }); renderBodyPane(); };
-$('#showForm').onchange = (e) => studio.set({ showForm: e.target.checked });
+$('#showForm').onchange = (e) => { studio.set({ showForm: e.target.checked }); LS.set('showForm', e.target.checked); };
+$('#formToggle').onclick = () => {
+  const on = !studio.state.showForm;
+  studio.set({ showForm: on }); LS.set('showForm', on);
+  toast(on ? '人台出現了' : '人台收起來了，可以在白紙上自由畫');
+};
+
+// ---------- style starters ----------
+let styleOpt = { ...defaultTemplate(), ...LS.get('styleOpt', {}) };
+function renderStyleParts() {
+  const box = $('#styleParts');
+  box.replaceChildren();
+  for (const [key, label, opts] of TEMPLATE_PARTS) {
+    const chips = el('div', { className: 'chips' });
+    for (const [id, name] of opts) {
+      const b = el('button', { type: 'button', textContent: name });
+      b.classList.toggle('on', styleOpt[key] === id);
+      const noTop = styleOpt.top === 'none';
+      if ((key === 'neck' && (noTop || styleOpt.top === 'corset' || styleOpt.top === 'jacket'))
+        || (key === 'sleeve' && (noTop || styleOpt.top === 'corset'))
+        || (key === 'length' && styleOpt.bottom === 'none')) b.disabled = true;
+      b.onclick = () => { styleOpt = { ...styleOpt, [key]: id }; LS.set('styleOpt', styleOpt); renderStyleParts(); };
+      chips.append(b);
+    }
+    box.append(el('div', { className: 'part-group' }, el('h4', { textContent: label }), chips));
+  }
+  renderStylePreview();
+}
+function renderStylePreview() {
+  const c = $('#stylePreview'), g = c.getContext('2d');
+  const geo = formGeometry(studio.body);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+  // frame the torso and legs region of the document
+  const top = geo.y0 - 50, bottom = 960, h = bottom - top, k = c.height / h;
+  g.setTransform(k, 0, 0, k, c.width / 2 - DOC_W / 2 * k, -top * k);
+  drawForm(g, geo, { view: studio.state.view, guides: false });
+  drawTemplate(g, geo, styleOpt, studio.state.view, { width: 2.4 });
+}
+$('#applyStyle').onclick = () => {
+  if (styleOpt.top === 'none' && styleOpt.bottom === 'none') { toast('先選上身或下身喔'); return; }
+  if (studio.state.layer !== 'garment') studio.set({ layer: 'garment' });
+  studio.applyTemplate(styleOpt);
+  setTool('fill');
+  toast('線稿畫好了！用填色桶點一下就能上色，不喜歡可以按復原');
+};
+
+let lastPreviewKey = '';
+function maybePreview() {
+  if ($('[data-pane="style"]').hidden) return;
+  const key = JSON.stringify([studio.body, studio.state.view, styleOpt]);
+  if (key !== lastPreviewKey) { lastPreviewKey = key; renderStylePreview(); }
+}
+studio.addEventListener('state', maybePreview);
+studio.addEventListener('change', maybePreview);
 $('#guides').onchange = (e) => studio.set({ guides: e.target.checked });
 
 // ---------- layers ----------
 const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.3 6.3C3.6 8.2 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4.2-.9"/></svg>';
-function renderLayers() {
-  const box = $('#layerList'), s = studio.state;
-  box.replaceChildren();
-  for (const [id, name] of [['accessory', '配件（裝飾、貼紙）'], ['garment', '衣服']]) {
-    const row = el('div', { className: 'layer' + (s.layer === id ? ' on' : '') });
-    const pick = el('button', { className: 'pick', textContent: name });
+const LAYER_NAMES = { accessory: '配件（裝飾、貼紙）', garment: '衣服', sketch: '草稿', ref: '底圖' };
+const layerRows = {};
+function buildLayers() {
+  const box = $('#layerList');
+  for (const id of [...LAYERS].reverse()) {
+    const row = el('div', { className: 'layer' });
+    const pick = el('button', { className: 'pick', textContent: LAYER_NAMES[id] });
     pick.onclick = () => studio.set({ layer: id });
-    const eye = el('button', { className: 'icon-btn', ariaLabel: s.hidden[id] ? '顯示這一層' : '隱藏這一層' });
-    eye.innerHTML = s.hidden[id] ? EYE_OFF : EYE;
-    eye.onclick = () => studio.set({ hidden: { ...s.hidden, [id]: !s.hidden[id] } });
-    row.append(pick, eye);
+    const eye = el('button', { className: 'icon-btn' });
+    eye.onclick = () => { const h = studio.state.hidden; studio.set({ hidden: { ...h, [id]: !h[id] } }); markDirty(); };
+    const out = el('output');
+    const range = el('input', { type: 'range', min: 0, max: 100, step: 5, ariaLabel: LAYER_NAMES[id] + '的透明度' });
+    range.oninput = () => { studio.set({ layerAlpha: { ...studio.state.layerAlpha, [id]: +range.value } }); markDirty(); };
+    const top = el('div', { className: 'layer-top' }, pick);
+    if (id === 'ref') {
+      const imp = el('button', { className: 'btn small', textContent: '匯入圖片' });
+      imp.onclick = () => $('#refFile').click();
+      top.append(imp);
+    }
+    top.append(eye);
+    row.append(top, el('label', { className: 'layer-alpha' }, '不透明度 ', out, range));
     box.append(row);
+    layerRows[id] = { row, eye, out, range };
   }
 }
+function renderLayers() {
+  const s = studio.state;
+  for (const id of LAYERS) {
+    const r = layerRows[id];
+    if (!r) continue;
+    r.row.classList.toggle('on', s.layer === id);
+    r.row.classList.toggle('off', !!s.hidden[id]);
+    r.eye.innerHTML = s.hidden[id] ? EYE_OFF : EYE;
+    r.eye.setAttribute('aria-label', s.hidden[id] ? '顯示這一層' : '隱藏這一層');
+    const v = s.layerAlpha[id] ?? 100;
+    if (document.activeElement !== r.range) r.range.value = v;
+    r.out.textContent = v + '%';
+  }
+}
+buildLayers();
+
+// Import her own figure drawing (or any picture) as the base layer, to trace over.
+for (const b of $$('.import-ref')) b.onclick = () => $('#refFile').click();
+$('#refFile').onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    await studio.importRef(f);
+  } catch (err) {
+    console.error(err); toast('這張圖片打不開，換一張試試'); return;
+  }
+  const a = studio.state.layerAlpha;
+  studio.set({
+    showForm: false,
+    hidden: { ...studio.state.hidden, ref: false },
+    layerAlpha: { ...a, ref: a.ref >= 90 ? 40 : a.ref },
+    layer: 'garment',
+  });
+  if (studio.state.tool === 'sticker' || studio.state.tool === 'fill') setTool('pencil');
+  markDirty();
+  toast('底圖放好了！在「圖層」可以調它的透明度，畫的線會在「衣服」這一層');
+};
 $('#clearLayer').onclick = () => {
   const name = studio.state.layer === 'garment' ? '衣服' : '配件';
   if (confirm(`要清除「${name}」這一層嗎？（之後還可以按復原）`)) studio.clearLayer();
@@ -511,8 +633,10 @@ renderStickerGrid();
 setColor(studio.state.color);
 renderFabricGrid();
 renderBodyPane();
+renderStyleParts();
 let stickerTimer;
 studio.addEventListener('state', () => { clearTimeout(stickerTimer); stickerTimer = setTimeout(paintStickers, 120); });
+studio.set({ showForm: LS.get('showForm', true), size: sizeFor(studio.state.tool) });
 syncUI();
 updateUndo();
 askPersistence();
