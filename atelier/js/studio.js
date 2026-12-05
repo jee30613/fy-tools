@@ -57,10 +57,35 @@ export class Studio extends EventTarget {
     }
     this.strokeCanvas = makeCanvas(this.dpr, 'stroke');
     this.stage.appendChild(this.strokeCanvas);
+    // symmetry guide lines (never part of the picture) and their drag handles
+    this.guideCanvas = makeCanvas(this.dpr, 'guide');
+    this.stage.appendChild(this.guideCanvas);
+    this.handles = {};
+    for (const axis of ['x', 'y']) {
+      const h = document.createElement('div');
+      h.className = 'axis-handle';
+      h.setAttribute('aria-label', axis === 'x' ? '拖曳移動直的定位線' : '拖曳移動橫的定位線');
+      h.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); e.preventDefault();
+        try { h.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        h.dragging = true;
+      });
+      h.addEventListener('pointermove', (e) => {
+        if (!h.dragging) return;
+        e.stopPropagation();
+        const p = this.toDoc(e);
+        const v = axis === 'x' ? Math.min(DOC_W - 10, Math.max(10, p.x)) : Math.min(DOC_H - 10, Math.max(10, p.y));
+        this.set({ axis: { ...this.state.axis, [axis]: Math.round(v) } });
+      });
+      const end = (e) => { if (h.dragging) { h.dragging = false; e.stopPropagation(); this.changed(); } };
+      h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+      this.stage.appendChild(h);
+      this.handles[axis] = h;
+    }
 
     this.state = {
       tool: 'pencil', color: '#1E1B18', size: 4, opacity: 100, fabric: 'lace', fillSource: 'color',
-      sticker: 'bow', symmetry: false, layer: 'garment', view: 'front', guides: true, showForm: true,
+      sticker: 'bow', symmetry: '', axis: { x: DOC_W / 2, y: DOC_H / 2 }, layer: 'garment', view: 'front', guides: true, showForm: true,
       hidden: { ref: false, sketch: false, fabric: false, garment: false, accessory: false },
       layerAlpha: { ...DEFAULT_ALPHA },
     };
@@ -83,6 +108,7 @@ export class Studio extends EventTarget {
     Object.assign(this.state, patch);
     if ('view' in patch || 'hidden' in patch || 'layerAlpha' in patch) this.applyVisibility();
     if ('view' in patch || 'guides' in patch || 'showForm' in patch) this.renderForm();
+    if ('symmetry' in patch || 'axis' in patch) this.renderGuides();
     this.dispatchEvent(new CustomEvent('state'));
   }
 
@@ -125,6 +151,7 @@ export class Studio extends EventTarget {
   applyView() {
     const { z, x, y } = this.view;
     this.stage.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+    this.placeHandles();
   }
 
   toDoc(e) {
@@ -341,16 +368,18 @@ export class Studio extends EventTarget {
   fabricSeg(a, b, w) {
     const S = this.stroke, d = this.dpr, m = S.mask.getContext('2d');
     let x0 = Infinity, x1 = -Infinity;
+    let y0 = Infinity, y1 = -Infinity;
     this.mirrored((mir) => {
-      const fx = (x) => (mir ? DOC_W - x : x);
+      const ax = mir.x(a.x), ay = mir.y(a.y), bx = mir.x(b.x), by = mir.y(b.y);
       m.lineWidth = w;
-      m.beginPath(); m.moveTo(fx(a.x), a.y); m.lineTo(fx(b.x), b.y); m.stroke();
-      x0 = Math.min(x0, fx(a.x), fx(b.x)); x1 = Math.max(x1, fx(a.x), fx(b.x));
+      m.beginPath(); m.moveTo(ax, ay); m.lineTo(bx, by); m.stroke();
+      x0 = Math.min(x0, ax, bx); x1 = Math.max(x1, ax, bx);
+      y0 = Math.min(y0, ay, by); y1 = Math.max(y1, ay, by);
     });
     this.grow(b.x, b.y, w); this.grow(a.x, a.y, w);
     const W = S.mask.width, H = S.mask.height, r = w / 2 + 2;
-    const rx = Math.max(0, Math.floor((x0 - r) * d)), ry = Math.max(0, Math.floor((Math.min(a.y, b.y) - r) * d));
-    const rw = Math.min(W, Math.ceil((x1 + r) * d)) - rx, rh = Math.min(H, Math.ceil((Math.max(a.y, b.y) + r) * d)) - ry;
+    const rx = Math.max(0, Math.floor((x0 - r) * d)), ry = Math.max(0, Math.floor((y0 - r) * d));
+    const rw = Math.min(W, Math.ceil((x1 + r) * d)) - rx, rh = Math.min(H, Math.ceil((y1 + r) * d)) - ry;
     if (rw <= 0 || rh <= 0) return;
     const t = S.tmp.getContext('2d');
     t.clearRect(rx, ry, rw, rh);
@@ -374,17 +403,57 @@ export class Studio extends EventTarget {
     L.restore();
   }
 
-  mirrored(fn) {
-    fn(false);
-    if (this.state.symmetry) fn(true);
+  // ---------- symmetry ----------
+  // Each copy of a mark: x() and y() map a point, fx/fy say which way it is flipped.
+  mirrors() {
+    const sym = this.state.symmetry === true ? 'x' : this.state.symmetry || '';
+    const { x: ax, y: ay } = this.state.axis;
+    const same = (v) => v, mx = (v) => 2 * ax - v, my = (v) => 2 * ay - v;
+    const list = [{ x: same, y: same, fx: false, fy: false }];
+    if (sym.includes('x')) list.push({ x: mx, y: same, fx: true, fy: false });
+    if (sym.includes('y')) list.push({ x: same, y: my, fx: false, fy: true });
+    if (sym === 'xy') list.push({ x: mx, y: my, fx: true, fy: true });
+    return list;
   }
+
+  mirrored(fn) { for (const m of this.mirrors()) fn(m); }
 
   grow(x, y, r) {
     const b = this.stroke.bbox;
-    for (const xx of this.state.symmetry ? [x, DOC_W - x] : [x]) {
+    for (const m of this.mirrors()) {
+      const xx = m.x(x), yy = m.y(y);
       b.x0 = Math.min(b.x0, xx - r); b.x1 = Math.max(b.x1, xx + r);
+      b.y0 = Math.min(b.y0, yy - r); b.y1 = Math.max(b.y1, yy + r);
     }
-    b.y0 = Math.min(b.y0, y - r); b.y1 = Math.max(b.y1, y + r);
+  }
+
+  renderGuides() {
+    const c = this.guideCanvas, g = c.getContext('2d');
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.restore();
+    const sym = this.state.symmetry === true ? 'x' : this.state.symmetry || '';
+    const { x, y } = this.state.axis;
+    g.save();
+    g.strokeStyle = 'rgba(142,36,72,0.85)'; g.lineWidth = 2; g.setLineDash([8, 6]);
+    g.beginPath();
+    if (sym.includes('x')) { g.moveTo(x, 0); g.lineTo(x, DOC_H); }
+    if (sym.includes('y')) { g.moveTo(0, y); g.lineTo(DOC_W, y); }
+    g.stroke();
+    g.restore();
+    this.placeHandles();
+  }
+
+  placeHandles() {
+    if (!this.handles) return;
+    const sym = this.state.symmetry === true ? 'x' : this.state.symmetry || '';
+    const size = 34 / this.view.z;
+    const { x, y } = this.state.axis;
+    for (const [axis, h] of Object.entries(this.handles)) {
+      h.hidden = !sym.includes(axis);
+      h.style.width = h.style.height = size + 'px';
+      h.style.borderWidth = 3 / this.view.z + 'px';
+      h.style.left = (axis === 'x' ? x : DOC_W - size * 0.7) - size / 2 + 'px';
+      h.style.top = (axis === 'x' ? DOC_H - size * 0.7 : y) - size / 2 + 'px';
+    }
   }
 
   dot(p, e) {
@@ -395,8 +464,7 @@ export class Studio extends EventTarget {
     if (tool === 'fabric') { this.fabricSeg(p, p, S.st.width); return; }
     const w = this.widthFor(e, 0);
     this.mirrored((m) => {
-      const x = m ? DOC_W - p.x : p.x;
-      g.fillStyle = S.style; g.beginPath(); g.arc(x, p.y, w / 2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = S.style; g.beginPath(); g.arc(m.x(p.x), m.y(p.y), w / 2, 0, Math.PI * 2); g.fill();
     });
     this.grow(p.x, p.y, w);
   }
@@ -427,9 +495,9 @@ export class Studio extends EventTarget {
       const w = this.widthFor(e, speed);
       const mid = { x: (S.last.x + p.x) / 2, y: (S.last.y + p.y) / 2 };
       this.mirrored((m) => {
-        const fx = (x) => (m ? DOC_W - x : x);
         g.strokeStyle = S.style; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
-        g.beginPath(); g.moveTo(fx(S.lastMid.x), S.lastMid.y); g.quadraticCurveTo(fx(S.last.x), S.last.y, fx(mid.x), mid.y); g.stroke();
+        g.beginPath(); g.moveTo(m.x(S.lastMid.x), m.y(S.lastMid.y));
+        g.quadraticCurveTo(m.x(S.last.x), m.y(S.last.y), m.x(mid.x), m.y(mid.y)); g.stroke();
       });
       this.grow(p.x, p.y, w);
       S.lastMid = mid;
@@ -440,10 +508,10 @@ export class Studio extends EventTarget {
   dab(p, w) {
     const g = this.stroke.target, c = this.state.color;
     this.mirrored((m) => {
-      const x = m ? DOC_W - p.x : p.x;
-      const rg = g.createRadialGradient(x, p.y, 0, x, p.y, w / 2);
+      const x = m.x(p.x), y = m.y(p.y);
+      const rg = g.createRadialGradient(x, y, 0, x, y, w / 2);
       rg.addColorStop(0, c + '30'); rg.addColorStop(0.7, c + '18'); rg.addColorStop(1, c + '00');
-      g.fillStyle = rg; g.beginPath(); g.arc(x, p.y, w / 2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = rg; g.beginPath(); g.arc(x, y, w / 2, 0, Math.PI * 2); g.fill();
     });
     this.grow(p.x, p.y, w);
   }
@@ -452,11 +520,11 @@ export class Studio extends EventTarget {
     const g = this.stroke.target, r = this.stroke.st.width / 2;
     g.fillStyle = this.state.color;
     this.mirrored((m) => {
-      const x0 = m ? DOC_W - p.x : p.x;
+      const x0 = m.x(p.x), y0 = m.y(p.y);
       for (let i = 0; i < 14; i++) {
         const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
         g.globalAlpha = 0.25 + Math.random() * 0.35;
-        g.fillRect(x0 + Math.cos(a) * d, p.y + Math.sin(a) * d, 1.1, 1.1);
+        g.fillRect(x0 + Math.cos(a) * d, y0 + Math.sin(a) * d, 1.1, 1.1);
       }
     });
     g.globalAlpha = 1;
@@ -470,7 +538,12 @@ export class Studio extends EventTarget {
     const a = id === 'stitch' ? angle : 0;
     const g = this.stroke.target;
     g.globalAlpha = this.state.opacity / 100;
-    this.mirrored((m) => drawSticker(g, id, m ? DOC_W - p.x : p.x, p.y, r, this.state.color, m ? Math.PI - a : a));
+    this.mirrored((m) => {
+      let ang = a;
+      if (m.fx) ang = Math.PI - ang;
+      if (m.fy) ang = -ang;
+      drawSticker(g, id, m.x(p.x), m.y(p.y), r, this.state.color, ang);
+    });
     g.globalAlpha = 1;
     this.grow(p.x, p.y, r * 1.3);
   }
@@ -500,9 +573,8 @@ export class Studio extends EventTarget {
       // finish the tail of the curve so outlines close where the pen lifted
       const g = S.target;
       this.mirrored((m) => {
-        const fx = (x) => (m ? DOC_W - x : x);
         g.strokeStyle = S.style; g.lineWidth = S.width; g.lineCap = 'round';
-        g.beginPath(); g.moveTo(fx(S.lastMid.x), S.lastMid.y); g.lineTo(fx(S.last.x), S.last.y); g.stroke();
+        g.beginPath(); g.moveTo(m.x(S.lastMid.x), m.y(S.lastMid.y)); g.lineTo(m.x(S.last.x), m.y(S.last.y)); g.stroke();
       });
     }
     S.target.restore();
