@@ -1,6 +1,6 @@
 // Offline support: network first so updates arrive, cached copy when offline.
 // Bump CACHE together with APP_VERSION in js/app.js.
-const CACHE = 'atelier-doudou-v7';
+const CACHE = 'atelier-doudou-v8';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/studio.js', 'js/form.js', 'js/fabrics.js', 'js/stickers.js', 'js/color.js', 'js/store.js', 'js/templates.js',

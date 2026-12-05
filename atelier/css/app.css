@@ -245,3 +245,12 @@ input[type=range] { accent-color: var(--wine); width: 100%; height: 28px; margin
   #showroom .brand-en, #showroom .brand-zh { display: inline; }
   #showroom .brand-en { font-size: 18px; }
 }
+
+/* symmetry guide handles */
+.stage .axis-handle {
+  position: absolute; border-radius: 50%; background: rgba(255,255,255,.92); border: 3px solid var(--wine);
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); touch-action: none; cursor: grab; z-index: 5;
+}
+.stage .axis-handle[hidden] { display: none; }
+.stage canvas.guide { pointer-events: none; }
+.row-toggles { flex-wrap: wrap; row-gap: 8px; }

@@ -54,8 +54,8 @@ async function save() {
     const layers = await studio.exportLayers();
     const thumb = await new Promise((r) => studio.composite('front', { scale: 0.3 }).toBlob(r, 'image/jpeg', 0.85));
     current.updated = Date.now();
-    const { layerAlpha, hidden, showForm } = studio.state;
-    await putDesign({ ...current, body: studio.body, layers, thumb, layerAlpha, hidden, showForm });
+    const { layerAlpha, hidden, showForm, axis } = studio.state;
+    await putDesign({ ...current, body: studio.body, layers, thumb, layerAlpha, hidden, showForm, axis });
     $('#saveState').textContent = '已儲存';
   })().catch((err) => {
     console.error(err);
@@ -69,7 +69,7 @@ studio.addEventListener('change', () => { markDirty(); updateUndo(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
 // ---------- screens ----------
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 $('#appVersion').textContent = '版本 ' + APP_VERSION;
 function show(id) {
   if (id === 'gallery' && typeof updateReady !== 'undefined' && updateReady) { location.reload(); return; }
@@ -89,6 +89,7 @@ async function openDesign(id, { showStudio = true } = {}) {
     hidden: Object.fromEntries(LAYERS.map((l) => [l, !!(rec.hidden && rec.hidden[l])])),
     showForm: rec.showForm ?? LS.get('showForm', true),
     layer: rec.layerAlpha ? studio.state.layer : 'garment',
+    axis: rec.axis || { x: DOC_W / 2, y: DOC_H / 2 },
   });
   dirty = false;
   $('#designName').value = rec.name;
@@ -188,7 +189,9 @@ function syncUI() {
   $('#fillSeg').hidden = s.tool !== 'fill';
   for (const b of $$('#fillSeg button')) b.classList.toggle('on', b.dataset.fill === s.fillSource);
   for (const b of $$('#viewSeg button')) b.classList.toggle('on', b.dataset.view === s.view);
-  $('#symmetry').checked = s.symmetry;
+  const sym = s.symmetry === true ? 'x' : s.symmetry || '';
+  for (const b of $$('#symSeg button')) b.classList.toggle('on', b.dataset.sym === sym);
+  $('#centerAxis').hidden = !sym;
   $('#guides').checked = s.guides;
   $('#showForm').checked = s.showForm;
   $('#formToggle').classList.toggle('on', s.showForm);
@@ -221,7 +224,14 @@ $('#size').oninput = (e) => {
   studio.set({ size: v });
 };
 $('#opacity').oninput = (e) => { studio.set({ opacity: +e.target.value }); $('#opOut').textContent = e.target.value + '%'; };
-$('#symmetry').onchange = (e) => studio.set({ symmetry: e.target.checked });
+for (const b of $$('#symSeg button')) {
+  b.onclick = () => {
+    studio.set({ symmetry: b.dataset.sym });
+    LS.set('symmetry', b.dataset.sym);
+    if (b.dataset.sym) toast('拖曳定位線上的小圓點可以移動定位線');
+  };
+}
+$('#centerAxis').onclick = () => { studio.set({ axis: { x: DOC_W / 2, y: DOC_H / 2 } }); markDirty(); };
 for (const b of $$('#fillSeg button')) b.onclick = () => studio.set({ fillSource: b.dataset.fill });
 for (const b of $$('#viewSeg button')) b.onclick = () => studio.set({ view: b.dataset.view });
 $('#fitBtn').onclick = () => studio.fit();
@@ -641,7 +651,7 @@ renderBodyPane();
 renderStyleParts();
 let stickerTimer;
 studio.addEventListener('state', () => { clearTimeout(stickerTimer); stickerTimer = setTimeout(paintStickers, 120); });
-studio.set({ showForm: LS.get('showForm', true), size: sizeFor(studio.state.tool) });
+studio.set({ showForm: LS.get('showForm', true), size: sizeFor(studio.state.tool), symmetry: LS.get('symmetry', '') });
 syncUI();
 updateUndo();
 askPersistence();

@@ -77,7 +77,14 @@
         </div>
       </section>
       <div class="row-toggles">
-        <label class="switch"><input type="checkbox" id="symmetry"><span>左右對稱</span></label>
+        <div class="seg small" id="symSeg">
+          <span class="seg-label">對稱</span>
+          <button data-sym="">關</button>
+          <button data-sym="x">左右</button>
+          <button data-sym="y">上下</button>
+          <button data-sym="xy">十字</button>
+        </div>
+        <button class="btn small" id="centerAxis" hidden>置中</button>
         <div class="seg small" id="fillSeg" hidden>
           <span class="seg-label">填入</span>
           <button data-fill="color" class="on">顏色</button>
